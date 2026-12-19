@@ -19,8 +19,21 @@ import java.awt.Color
 object RenderLivingEntityHelper {
     private data class EntityGlowData(val rgb: Int, val condition: () -> Boolean)
 
+    /**
+     * Entity id -> all highlights registered for that entity, keyed by the call site that registered them.
+     *
+     * Multiple features can want to highlight the same entity, e.g. players are highlighted by Unique Gifting Opportunities,
+     * Marked Players, Fruit Bowl and Century Party Invitation. Those features register their highlight once with a condition,
+     * so if only a single highlight per entity was stored, the last feature to register would silently disable all others,
+     * even while its own condition is false (Fruit Bowl and Century Party Invitation register every player while not
+     * holding their item, which completely broke Unique Gifting Opportunities).
+     *
+     * Each lambda call site compiles to its own class, so the class of the condition is used to identify the registering
+     * feature: registering again from the same place replaces the old highlight instead of adding another one.
+     * The most recently registered highlight whose condition is true is the one rendered.
+     */
     // Must be only accessed from the render thread, will throw otherwise.
-    private val entityGlowMap = mutableMapOf<Int, EntityGlowData>()
+    private val entityGlowMap = mutableMapOf<Int, LinkedHashMap<Class<*>, EntityGlowData>>()
         get() {
             RenderSystem.assertOnRenderThread()
             return field
@@ -55,9 +68,8 @@ object RenderLivingEntityHelper {
         currentGlowEvent?.entitiesToOutline?.get(entity)
 
     private fun getLivingEntityGlowColor(entity: LivingEntity): Int? {
-        val entityGlowData = entityGlowMap[entity.id] ?: return null
-        if (!entityGlowData.condition()) return null
-        return entityGlowData.rgb
+        val glowData = entityGlowMap[entity.id] ?: return null
+        return glowData.values.lastOrNull { it.condition() }?.rgb
     }
 
     @HandleEvent
@@ -81,7 +93,10 @@ object RenderLivingEntityHelper {
         val rgb = color.rgb.takeUnless { it == 0 } ?: return
         val entityId = entity.id
         DelayedRun.runOrNextTick {
-            entityGlowMap[entityId] = EntityGlowData(rgb, condition)
+            val glowData = entityGlowMap.getOrPut(entityId) { LinkedHashMap() }
+            // Remove first, so that re-registering moves this highlight to the end (highest priority).
+            glowData.remove(condition.javaClass)
+            glowData[condition.javaClass] = EntityGlowData(rgb, condition)
         }
     }
 }

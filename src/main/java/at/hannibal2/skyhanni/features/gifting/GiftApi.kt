@@ -3,6 +3,9 @@ package at.hannibal2.skyhanni.features.gifting
 import at.hannibal2.skyhanni.api.event.HandleEvent
 import at.hannibal2.skyhanni.events.ItemInHandChangeEvent
 import at.hannibal2.skyhanni.skyhannimodule.SkyHanniModule
+import at.hannibal2.skyhanni.utils.InventoryUtils
+import at.hannibal2.skyhanni.utils.ItemUtils.getInternalName
+import at.hannibal2.skyhanni.utils.NeuInternalName
 import at.hannibal2.skyhanni.utils.RegexUtils.matches
 import at.hannibal2.skyhanni.utils.SkyBlockUtils
 import at.hannibal2.skyhanni.utils.repopatterns.RepoPattern
@@ -33,6 +36,18 @@ object GiftApi {
 
     @HandleEvent(onlyOnSkyblock = true)
     fun onItemInHandChange(event: ItemInHandChangeEvent) {
-        holdingGift = giftNamePattern.matches(event.newItem.asString())
+        holdingGift = event.newItem.isGift()
     }
+
+    /**
+     * [ItemInHandChangeEvent] is only fired when the held item changes, and gets dropped while we don't know yet that we are
+     * on SkyBlock. Combined with the reset on world change this could leave [holdingGift] stuck on false while holding a
+     * gift (until switching hotbar slots), so re-check the actual held item every tick.
+     */
+    @HandleEvent(onlyOnSkyblock = true)
+    private fun onTick() {
+        holdingGift = (InventoryUtils.getItemInHand()?.getInternalName() ?: NeuInternalName.NONE).isGift()
+    }
+
+    private fun NeuInternalName.isGift() = giftNamePattern.matches(asString())
 }
