@@ -12,7 +12,6 @@ import at.hannibal2.skyhanni.mixins.hooks.RenderLivingEntityHelper
 import at.hannibal2.skyhanni.skyhannimodule.SkyHanniModule
 import at.hannibal2.skyhanni.utils.ColorUtils.addAlpha
 import at.hannibal2.skyhanni.utils.EntityUtils
-import at.hannibal2.skyhanni.utils.EntityUtils.getEntitiesNearby
 import at.hannibal2.skyhanni.utils.EntityUtils.isNpc
 import at.hannibal2.skyhanni.utils.LorenzColor
 import at.hannibal2.skyhanni.utils.RegexUtils.matchMatcher
@@ -57,13 +56,34 @@ object UniqueGiftingOpportunitiesFeatures {
     private const val HAS_NOT_GIFTED_NAMETAG = "§a§lꤥ"
     private const val HAS_GIFTED_NAMETAG = "§c§lꤥ"
 
+    /**
+     * While holding a gift, Hypixel shows a marker above every player: [HAS_GIFTED_NAMETAG] for players already gifted,
+     * [HAS_NOT_GIFTED_NAMETAG] otherwise. This catches players gifted before SkyHanni tracked the chat message.
+     *
+     * The marker armor stand floats above the player's head, so it is matched by horizontal distance and height above
+     * the player's feet instead of a 3D radius (it sits ~2.3 blocks above the feet, so the old 2 block radius never matched).
+     */
     private fun analyzeArmorStand(entity: ArmorStand) {
         if (!config.useArmorStandDetection) return
         if (entity.name.formattedTextCompatLessResets() != HAS_GIFTED_NAMETAG) return
 
-        val matchedPlayer = entity.getLorenzVec().getEntitiesNearby<Player>(2.0)
-            .singleOrNull { !it.isNpc() } ?: return
+        val standPos = entity.getLorenzVec()
+        val matchedPlayer = EntityUtils.getPlayerEntities().filter {
+            val playerPos = it.getLorenzVec()
+            standPos.distanceIgnoreY(playerPos) < 1.0 && standPos.y - playerPos.y in 0.0..4.0
+        }.minByOrNull { standPos.distanceIgnoreY(it.getLorenzVec()) } ?: return
         addGiftedPlayer(matchedPlayer.name.formattedTextCompatLessResets())
+    }
+
+    /**
+     * The markers are only shown while holding a gift, and the marker armor stand may spawn before its player,
+     * so check all markers around us regularly instead of only when they spawn or get renamed.
+     */
+    private fun scanArmorStands() {
+        if (!config.useArmorStandDetection || !GiftApi.isHoldingGift()) return
+        for (armorStand in EntityUtils.getEntitiesNearby<ArmorStand>(48.0)) {
+            analyzeArmorStand(armorStand)
+        }
     }
 
     @HandleEvent(onlyOnSkyblock = true)
@@ -94,6 +114,7 @@ object UniqueGiftingOpportunitiesFeatures {
         for (player in EntityUtils.getPlayerEntities()) {
             registerPlayer(player)
         }
+        scanArmorStands()
     }
 
     @HandleEvent
