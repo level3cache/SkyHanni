@@ -45,7 +45,7 @@ object GiftApi {
      * gift (until switching hotbar slots), so re-check the actual held item every tick.
      */
     @HandleEvent(onlyOnSkyblock = true)
-    fun onTick() {
+    private fun onTick() {
         holdingGift = (InventoryUtils.getItemInHand()?.getInternalName() ?: NeuInternalName.NONE).isGift()
     }
 

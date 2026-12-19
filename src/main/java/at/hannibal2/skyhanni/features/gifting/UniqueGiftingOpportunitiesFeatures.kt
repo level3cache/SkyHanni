@@ -109,7 +109,7 @@ object UniqueGiftingOpportunitiesFeatures {
      * arrived) would otherwise never get highlighted, so we periodically pick up all players we have not registered yet.
      */
     @HandleEvent(onlyOnSkyblock = true)
-    fun onSecondPassed() {
+    private fun onSecondPassed() {
         if (!config.enabled || !WinterApi.isDecember()) return
         for (player in EntityUtils.getPlayerEntities()) {
             registerPlayer(player)
@@ -118,12 +118,12 @@ object UniqueGiftingOpportunitiesFeatures {
     }
 
     @HandleEvent
-    fun onEntityLeaveWorld(event: EntityLeaveWorldEvent<RemotePlayer>) {
+    private fun onEntityLeaveWorld(event: EntityLeaveWorldEvent<RemotePlayer>) {
         registeredPlayers.remove(event.entity.id)
     }
 
     @HandleEvent
-    fun onWorldChange() {
+    private fun onWorldChange() {
         registeredPlayers.clear()
     }
 
