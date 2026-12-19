@@ -6,10 +6,12 @@ import at.hannibal2.skyhanni.data.ProfileStorageData
 import at.hannibal2.skyhanni.data.WinterApi
 import at.hannibal2.skyhanni.events.chat.SkyHanniChatEvent
 import at.hannibal2.skyhanni.events.entity.generic.EntityEnterWorldEvent
+import at.hannibal2.skyhanni.events.entity.generic.EntityLeaveWorldEvent
 import at.hannibal2.skyhanni.events.entity.update.EntityCustomNameUpdateEvent
 import at.hannibal2.skyhanni.mixins.hooks.RenderLivingEntityHelper
 import at.hannibal2.skyhanni.skyhannimodule.SkyHanniModule
 import at.hannibal2.skyhanni.utils.ColorUtils.addAlpha
+import at.hannibal2.skyhanni.utils.EntityUtils
 import at.hannibal2.skyhanni.utils.EntityUtils.getEntitiesNearby
 import at.hannibal2.skyhanni.utils.EntityUtils.isNpc
 import at.hannibal2.skyhanni.utils.LorenzColor
@@ -71,22 +73,53 @@ object UniqueGiftingOpportunitiesFeatures {
 
     @HandleEvent(onlyOnSkyblock = true)
     fun onEntityJoinWorld(event: EntityEnterWorldEvent<Entity>) {
-        playerColor(event)
-        val entity = event.entity as? ArmorStand ?: return
-        analyzeArmorStand(entity)
+        val entity = event.entity
+        if (entity is RemotePlayer) registerPlayer(entity)
+        if (entity is ArmorStand) analyzeArmorStand(entity)
     }
 
-    private fun playerColor(event: EntityEnterWorldEvent<Entity>) {
-        if (event.entity is RemotePlayer) {
-            val entity = event.entity
-            if (entity.isNpc() || isIronman(entity) || isBingo(entity)) return
+    /**
+     * Entity ids of players that already have a highlight registered in [RenderLivingEntityHelper] for the current world.
+     */
+    private val registeredPlayers = mutableSetOf<Int>()
 
-            RenderLivingEntityHelper.setEntityColor(
-                entity,
-                LorenzColor.DARK_GREEN.toColor().addAlpha(127),
-            ) { isEnabled() && !hasGiftedPlayer(entity) }
+    /**
+     * [EntityEnterWorldEvent] only fires once per player, and only gets handled while we already know we are on SkyBlock.
+     * Players that spawned before that (e.g. right after joining SkyBlock from a lobby, before the Hypixel location packet
+     * arrived) would otherwise never get highlighted, so we periodically pick up all players we have not registered yet.
+     */
+    @HandleEvent(onlyOnSkyblock = true)
+    fun onSecondPassed() {
+        if (!config.enabled || !WinterApi.isDecember()) return
+        for (player in EntityUtils.getPlayerEntities()) {
+            registerPlayer(player)
         }
     }
+
+    @HandleEvent
+    fun onEntityLeaveWorld(event: EntityLeaveWorldEvent<RemotePlayer>) {
+        registeredPlayers.remove(event.entity.id)
+    }
+
+    @HandleEvent
+    fun onWorldChange() {
+        registeredPlayers.clear()
+    }
+
+    private fun registerPlayer(entity: RemotePlayer) {
+        if (entity.isNpc()) return
+        if (!registeredPlayers.add(entity.id)) return
+
+        RenderLivingEntityHelper.setEntityColor(
+            entity,
+            LorenzColor.DARK_GREEN.toColor().addAlpha(127),
+        ) { shouldHighlight(entity) }
+    }
+
+    // The ironman/bingo nametag suffix comes from the scoreboard team, which may not be known yet when the player spawns,
+    // so this has to be checked when rendering instead of only once on spawn.
+    private fun shouldHighlight(entity: RemotePlayer) =
+        isEnabled() && !hasGiftedPlayer(entity) && !isIronman(entity) && !isBingo(entity)
 
     private fun isBingo(entity: LivingEntity) =
         !SkyBlockUtils.isBingoProfile && entity.displayName.string.endsWith("Ⓑ")
